@@ -247,13 +247,33 @@ Message: "${message}"`;
       const err = llmError as Error;
       logger.error("Gemini API call failed during Rule 3 evaluation. Triggering fallback.", err);
       
+      let errorDetail = err.message || "Unknown error";
+      if (errorDetail.startsWith("{") || errorDetail.includes('"error"')) {
+        try {
+          const parsed = JSON.parse(errorDetail.substring(errorDetail.indexOf("{")));
+          if (parsed.error && parsed.error.message) {
+            errorDetail = parsed.error.message;
+          }
+        } catch {
+          // Fallback to substring matching if JSON parsing fails
+        }
+      }
+
+      if (errorDetail.includes("API key not valid") || errorDetail.includes("API_KEY_INVALID")) {
+        errorDetail = "Invalid API Key configured.";
+      } else if (errorDetail.includes("quota") || errorDetail.includes("429")) {
+        errorDetail = "API Rate Limit or Quota Exceeded.";
+      } else if (errorDetail.includes("demand") || errorDetail.includes("503")) {
+        errorDetail = "Model is currently experiencing high demand.";
+      }
+
       const fallbackRGB: [number, number, number] = [107, 114, 128]; // Neutral gray (#6b7280)
       return {
         severity: "P2",
         color: rgbToHex(fallbackRGB),
         rgb: fallbackRGB,
         rule: "Rule 3 Fallback (API Error)",
-        reason: `LLM evaluation unavailable (503/429 rate limit or demand spike). Defaulted to neutral P2. Original error: ${err.message || "Unknown error"}`
+        reason: `LLM evaluation unavailable (API Error: ${errorDetail}). Defaulted to neutral P2.`
       };
     }
   }
